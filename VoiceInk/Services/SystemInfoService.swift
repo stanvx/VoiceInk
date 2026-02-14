@@ -41,6 +41,7 @@ class SystemInfoService {
         AI Enhancement: \(getAIEnhancementStatus())
         AI Provider: \(getAIProvider())
         AI Model: \(getAIModel())
+        Apple On-Device AI: \(getFoundationModelsStatus())
 
         UI SETTINGS:
         Menu Bar Only: \(UserDefaults.standard.bool(forKey: "IsMenuBarOnly"))
@@ -182,6 +183,24 @@ class SystemInfoService {
         }
         return "None selected"
     }
+
+    private func getFoundationModelsStatus() -> String {
+        switch FoundationModelsService.checkAvailability() {
+        case .available:
+            return "Available"
+        case .deviceNotEligible:
+            return "Device Not Eligible"
+        case .appleIntelligenceNotEnabled:
+            return "Not Enabled"
+        case .modelNotReady:
+            return "Model Loading"
+        case .unsupportedOS:
+            return "Unsupported OS"
+        case .unknown:
+            return "Unknown"
+        }
+    }
+
     private func getAccessibilityStatus() -> String {
         return AXIsProcessTrusted() ? "Granted" : "Not Granted"
     }

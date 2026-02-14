@@ -12,6 +12,7 @@ enum AIProvider: String, CaseIterable {
     case deepgram = "Deepgram"
     case soniox = "Soniox"
     case ollama = "Ollama"
+    case appleOnDevice = "Apple On-Device"
     case custom = "Custom"
     
     
@@ -39,6 +40,8 @@ enum AIProvider: String, CaseIterable {
             return "https://api.soniox.com/v1"
         case .ollama:
             return UserDefaults.standard.string(forKey: "ollamaBaseURL") ?? "http://localhost:11434"
+        case .appleOnDevice:
+            return ""
         case .custom:
             return UserDefaults.standard.string(forKey: "customProviderBaseURL") ?? ""
         }
@@ -66,6 +69,8 @@ enum AIProvider: String, CaseIterable {
             return "stt-async-v4"
         case .ollama:
             return UserDefaults.standard.string(forKey: "ollamaSelectedModel") ?? "mistral"
+        case .appleOnDevice:
+            return "apple-on-device"
         case .custom:
             return UserDefaults.standard.string(forKey: "customProviderModel") ?? ""
         case .openRouter:
@@ -135,6 +140,8 @@ enum AIProvider: String, CaseIterable {
             return ["stt-async-v4"]
         case .ollama:
             return []
+        case .appleOnDevice:
+            return []
         case .custom:
             return []
         case .openRouter:
@@ -144,7 +151,7 @@ enum AIProvider: String, CaseIterable {
     
     var requiresAPIKey: Bool {
         switch self {
-        case .ollama:
+        case .ollama, .appleOnDevice:
             return false
         default:
             return true
@@ -185,6 +192,7 @@ class AIService: ObservableObject {
                         await ollamaService.refreshModels()
                     }
                 }
+                // appleOnDevice requires no connection setup - availability is checked on demand
             }
             NotificationCenter.default.post(name: .AppSettingsDidChange, object: nil)
         }
@@ -193,13 +201,20 @@ class AIService: ObservableObject {
     @Published private var selectedModels: [AIProvider: String] = [:]
     private let userDefaults = UserDefaults.standard
     private lazy var ollamaService = OllamaService()
-    
+    private lazy var foundationModelsService = FoundationModelsService()
+
     @Published private var openRouterModels: [String] = []
     
+    static var isFoundationModelsAvailable: Bool {
+        FoundationModelsService.checkAvailability() == .available
+    }
+
     var connectedProviders: [AIProvider] {
         AIProvider.allCases.filter { provider in
             if provider == .ollama {
                 return ollamaService.isConnected
+            } else if provider == .appleOnDevice {
+                return Self.isFoundationModelsAvailable
             } else if provider.requiresAPIKey {
                 return APIKeyManager.shared.hasAPIKey(forProvider: provider.rawValue)
             }
@@ -552,6 +567,10 @@ class AIService: ObservableObject {
             throw error
         }
     }
+
+    func enhanceWithFoundationModels(text: String, systemPrompt: String) async throws -> String {
+        return try await foundationModelsService.enhance(text, withSystemPrompt: systemPrompt)
+    }
     
     func updateOllamaBaseURL(_ newURL: String) {
         ollamaService.baseURL = newURL
@@ -611,5 +630,4 @@ class AIService: ObservableObject {
 
     }
 }
-
 

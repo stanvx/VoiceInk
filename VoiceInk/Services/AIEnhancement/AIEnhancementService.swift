@@ -126,7 +126,10 @@ class AIEnhancementService: ObservableObject {
     }
 
     var isConfigured: Bool {
-        aiService.isAPIKeyValid
+        if aiService.selectedProvider == .appleOnDevice {
+            return AIService.isFoundationModelsAvailable
+        }
+        return aiService.isAPIKeyValid
     }
 
     private func waitForRateLimit() async throws {
@@ -224,6 +227,20 @@ class AIEnhancementService: ObservableObject {
             } catch {
                 if let localError = error as? LocalAIError {
                     throw EnhancementError.customError(localError.errorDescription ?? "An unknown Ollama error occurred.")
+                } else {
+                    throw EnhancementError.customError(error.localizedDescription)
+                }
+            }
+        }
+
+        if aiService.selectedProvider == .appleOnDevice {
+            do {
+                let result = try await aiService.enhanceWithFoundationModels(text: formattedText, systemPrompt: systemMessage)
+                let filteredResult = AIEnhancementOutputFilter.filter(result)
+                return filteredResult
+            } catch {
+                if let fmError = error as? FoundationModelsError {
+                    throw EnhancementError.customError(fmError.errorDescription ?? "An unknown Apple On-Device AI error occurred.")
                 } else {
                     throw EnhancementError.customError(error.localizedDescription)
                 }

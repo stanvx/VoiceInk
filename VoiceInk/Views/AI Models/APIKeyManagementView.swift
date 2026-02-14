@@ -1,4 +1,5 @@
 import SwiftUI
+import AppKit
 
 struct APIKeyManagementView: View {
     @EnvironmentObject private var aiService: AIService
@@ -11,6 +12,7 @@ struct APIKeyManagementView: View {
     @State private var selectedOllamaModel: String = UserDefaults.standard.string(forKey: "ollamaSelectedModel") ?? "mistral"
     @State private var isCheckingOllama = false
     @State private var isEditingURL = false
+    @State private var foundationModelsAvailability: FoundationModelsAvailability = .unsupportedOS
     
     var body: some View {
         Section("AI Provider Integration") {
@@ -24,7 +26,9 @@ struct APIKeyManagementView: View {
                 .tint(.blue)
                 
                 // Show connected status for all providers
-                if aiService.isAPIKeyValid && aiService.selectedProvider != .ollama {
+                if aiService.isAPIKeyValid &&
+                    aiService.selectedProvider != .ollama &&
+                    aiService.selectedProvider != .appleOnDevice {
                     Spacer()
                     Circle()
                         .fill(Color.green)
@@ -52,11 +56,37 @@ struct APIKeyManagementView: View {
                             .font(.subheadline)
                             .foregroundColor(.secondary)
                     }
+                } else if aiService.selectedProvider == .appleOnDevice {
+                    Spacer()
+                    switch foundationModelsAvailability {
+                    case .available:
+                        Circle()
+                            .fill(Color.green)
+                            .frame(width: 8, height: 8)
+                        Text("Available")
+                            .font(.subheadline)
+                            .foregroundColor(.secondary)
+                    case .modelNotReady:
+                        ProgressView()
+                            .controlSize(.small)
+                        Text("Loading...")
+                            .font(.subheadline)
+                            .foregroundColor(.secondary)
+                    default:
+                        Circle()
+                            .fill(Color.orange)
+                            .frame(width: 8, height: 8)
+                        Text("Unavailable")
+                            .font(.subheadline)
+                            .foregroundColor(.secondary)
+                    }
                 }
             }
-            .onChange(of: aiService.selectedProvider) { oldValue, newValue in
-                if aiService.selectedProvider == .ollama {
+            .onChange(of: aiService.selectedProvider) { _, newValue in
+                if newValue == .ollama {
                     checkOllamaConnection()
+                } else if newValue == .appleOnDevice {
+                    checkFoundationModelsAvailability()
                 }
             }
 
@@ -101,6 +131,7 @@ struct APIKeyManagementView: View {
                     
                 } else if !aiService.availableModels.isEmpty &&
                             aiService.selectedProvider != .ollama &&
+                            aiService.selectedProvider != .appleOnDevice &&
                             aiService.selectedProvider != .custom {
                     Picker("Model", selection: Binding(
                         get: { aiService.currentModel },
@@ -153,6 +184,61 @@ struct APIKeyManagementView: View {
                         }
                         .onChange(of: selectedOllamaModel) { oldValue, newValue in
                             aiService.updateSelectedOllamaModel(newValue)
+                        }
+                    }
+
+                } else if aiService.selectedProvider == .appleOnDevice {
+                    Group {
+                        switch foundationModelsAvailability {
+                        case .available:
+                            HStack {
+                                Image(systemName: "apple.intelligence")
+                                Text("Apple Intelligence is ready")
+                            }
+                            Text("Runs entirely on-device. No API key required.")
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                        case .appleIntelligenceNotEnabled:
+                            HStack {
+                                Image(systemName: "exclamationmark.triangle")
+                                    .foregroundColor(.orange)
+                                Text("Apple Intelligence is not enabled")
+                            }
+                            Button("Open System Settings") {
+                                if let settingsURL = URL(string: "x-apple.systempreferences:"),
+                                    NSWorkspace.shared.open(settingsURL) {
+                                    return
+                                }
+                            }
+                        case .deviceNotEligible:
+                            HStack {
+                                Image(systemName: "xmark.circle")
+                                    .foregroundColor(.red)
+                                Text("This device does not support Apple Intelligence")
+                            }
+                            Text("Select a different provider to use AI enhancement.")
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                        case .modelNotReady:
+                            HStack {
+                                ProgressView()
+                                    .controlSize(.small)
+                                Text("Model is loading...")
+                            }
+                            Text("Please wait a moment and try again.")
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                        case .unsupportedOS:
+                            HStack {
+                                Image(systemName: "xmark.circle")
+                                    .foregroundColor(.orange)
+                                Text("Requires macOS 26 or later")
+                            }
+                        case .unknown:
+                            HStack {
+                                Image(systemName: "questionmark.circle")
+                                Text("Apple On-Device AI availability is unknown")
+                            }
                         }
                     }
 
@@ -262,7 +348,12 @@ struct APIKeyManagementView: View {
         .onAppear {
             if aiService.selectedProvider == .ollama {
                 checkOllamaConnection()
+            } else if aiService.selectedProvider == .appleOnDevice {
+                checkFoundationModelsAvailability()
             }
+        }
+        .task(id: aiService.selectedProvider) {
+            await pollFoundationModelsAvailabilityIfNeeded()
         }
     }
     
@@ -280,6 +371,24 @@ struct APIKeyManagementView: View {
                 alertMessage = "Could not connect to Ollama. Please check if Ollama is running and the base URL is correct."
                 showAlert = true
             }
+        }
+    }
+
+    private func checkFoundationModelsAvailability() {
+        foundationModelsAvailability = FoundationModelsService.checkAvailability()
+    }
+
+    @MainActor
+    private func pollFoundationModelsAvailabilityIfNeeded() async {
+        guard aiService.selectedProvider == .appleOnDevice else {
+            return
+        }
+
+        checkFoundationModelsAvailability()
+
+        while aiService.selectedProvider == .appleOnDevice && foundationModelsAvailability == .modelNotReady {
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
+            checkFoundationModelsAvailability()
         }
     }
     
